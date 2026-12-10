@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "test-mesh"
+version = "0.1.0"
+requires-python = ">=3.11"
+
+[project.optional-dependencies]
+# It's not needed to run test-mesh. It's what will be used to test test-mesh itself: 
+# the engine tests planned (classification, aggregation, fixture resolution, and later concurrency and timeouts). 
+# Putting it in dev means anyone, including Jenkins later, can set up the same environment from pyproject.toml. 
+# Don't confuse it with the sample suites in tests/, which your own runner executes.
+dev = ["ruff", "pyright", "pytest"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]   # errors, unused names, import order, bug patterns, modern syntax
