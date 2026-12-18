@@ -3,11 +3,15 @@
 import argparse
 import importlib.util
 import inspect
+import time
 from pathlib import Path
 
 from test_mesh.executor import execute_test
 from test_mesh.fixtures import FIXTURE_REGISTRY
-from test_mesh.models import CollectedTest, ExecutionResult
+from test_mesh.models import CollectedTest, ExecutionResult, Outcome
+from test_mesh.reporter import formatter, report_results
+
+TOTAL_TIME = 0
 
 
 def parse_arguments():
@@ -19,7 +23,7 @@ def parse_arguments():
         "path",
         nargs="?",  # controls how many command-line values a particular argument consumes.default=1,
         # ? = 0 or 1 value, * = 0 or more, + = 1 or more values
-        default=str(Path.cwd() / "tests"),
+        default=str(Path.cwd() / "sample_tests"),
         help="Target directory containing test files",
     )
     return parser.parse_args()
@@ -91,6 +95,33 @@ def load_collect_testcases(test_file: Path) -> list[CollectedTest]:
 
     return testcases
 
+# this segregation is needed because, the async engine will start many copies of run_test at once, 
+# one per test. It can only do that if "run one test" is a separate function.
+def run_test(test:CollectedTest) -> ExecutionResult:
+    """Run one collected test and always return exactly one result."""
+    try:
+        sig = inspect.signature(test.test_function)
+        arguments = list(sig.parameters.keys())
+        kwargs = dict()
+        test_name = test.test_function.__name__
+    
+        for arg_name in arguments:
+            if arg_name in FIXTURE_REGISTRY:
+                fixture_func = FIXTURE_REGISTRY[arg_name]
+                kwargs[arg_name] = fixture_func()
+                print(f"Arguments for the test: {test_name} - {kwargs}")
+            else:
+                raise LookupError(f"Fixture '{arg_name}' not found")
+
+        return execute_test(test.test_id, test.test_function, **kwargs)
+        
+    except Exception as excp:
+        return ExecutionResult(
+            test_id=test.test_id,
+            status=Outcome.ERROR,
+            duration=0.0,
+            error=f"{type(excp).__name__}: {excp}",
+        )
 
 def load_execute_modules(test_files: list) -> list[ExecutionResult]:
     """Collect and execute every test in the given files.
@@ -110,31 +141,21 @@ def load_execute_modules(test_files: list) -> list[ExecutionResult]:
 
     for _file in test_files:
         tests_collected = load_collect_testcases(_file)
-
         for test in tests_collected:
-            try:
-                sig = inspect.signature(test.test_function)
-                arguments = list(sig.parameters.keys())
-                kwargs = dict()
-                test_name = test.test_function.__name__
+                results.append(run_test(test))
 
-                for arg_name in arguments:
-                    if arg_name in FIXTURE_REGISTRY:
-                        fixture_func = FIXTURE_REGISTRY[arg_name]
-                        kwargs[arg_name] = fixture_func()
-                        print(f"Arguments for the test: {test_name} - {kwargs}")
-                result = execute_test(test.test_id, test.test_function, **kwargs)
-                results.append(result)
-
-            except Exception as excp:
-                print(f"test - {test.test_id}, failed due to {excp}")
     return results
 
 
 if __name__ == "__main__":
     args = parse_arguments()
     print(args)
-
     test_files = discover_files(args.path)  # -->> passing path object from arguments
     # print(f"files to be executed - {test_files}")
-    print(load_execute_modules(test_files))
+    # print(load_execute_modules(test_files))
+    start_time = time.perf_counter()
+    total, passed, failed, exceptions = report_results(load_execute_modules(test_files))
+    end_time = time.perf_counter()
+    time_taken = end_time - start_time
+    # print(f"total execution time {time_taken}")
+    formatter(total, passed, failed, exceptions, time_taken)

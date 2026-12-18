@@ -7,7 +7,6 @@ from collections.abc import (
 from .models import ExecutionResult, Outcome
 
 
-
 def execute_test(test_id: str, test_func: Callable, *args, **kwargs) -> ExecutionResult:
     start = time.perf_counter()
     error, status = None, None
